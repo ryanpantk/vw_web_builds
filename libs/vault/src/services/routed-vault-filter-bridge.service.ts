@@ -2,23 +2,24 @@
 // @ts-strict-ignore
 import { Injectable } from "@angular/core";
 import { Router } from "@angular/router";
-import { combineLatest, map, Observable } from "rxjs";
+import { combineLatest, map, Observable, of, switchMap } from "rxjs";
 
 import { Unassigned } from "@bitwarden/common/admin-console/models/collections";
 import { TreeNode } from "@bitwarden/common/vault/models/domain/tree-node";
 import { ServiceUtils } from "@bitwarden/common/vault/service-utils";
+
+import { VaultFilterService } from "../abstractions/vault-filter.service";
+import { RoutedVaultFilterBridge } from "../models/routed-vault-filter-bridge.model";
+import { All, RoutedVaultFilterModel } from "../models/routed-vault-filter.model";
+import { VaultFilter } from "../models/vault-filter.model";
 import {
-  VaultFilterServiceAbstraction as VaultFilterService,
-  RoutedVaultFilterService,
-  RoutedVaultFilterBridge,
-  RoutedVaultFilterModel,
-  All,
-  VaultFilter,
   CipherTypeFilter,
   CollectionFilter,
   FolderFilter,
   OrganizationFilter,
-} from "@bitwarden/vault";
+} from "../models/vault-filter.type";
+
+import { RoutedVaultFilterService } from "./routed-vault-filter.service";
 
 /**
  * This file is part of a layer that is used to temporary bridge between URL filtering and the old state-in-code method.
@@ -41,22 +42,33 @@ export class RoutedVaultFilterBridgeService {
     this.activeFilter$ = combineLatest([
       routedVaultFilterService.filter$,
       legacyVaultFilterService.collectionTree$,
-      legacyVaultFilterService.folderTree$,
       legacyVaultFilterService.organizationTree$,
       legacyVaultFilterService.cipherTypeTree$,
     ]).pipe(
-      map(([filter, collectionTree, folderTree, organizationTree, cipherTypeTree]) => {
-        const legacyFilter = isAdminConsole(filter)
-          ? createLegacyFilterForAdminConsole(filter, collectionTree, cipherTypeTree)
-          : createLegacyFilterForEndUser(
+      switchMap(([filter, collectionTree, organizationTree, cipherTypeTree]) => {
+        if (isAdminConsole(filter)) {
+          // folderTree$ is unused in the AC context — skip the subscription to avoid
+          // triggering a personal vault decrypt via filteredFolders$ → cipherListViews$.
+          const legacyFilter = createLegacyFilterForAdminConsole(
+            filter,
+            collectionTree,
+            cipherTypeTree,
+          );
+          return of(new RoutedVaultFilterBridge(filter, legacyFilter, this));
+        }
+
+        return legacyVaultFilterService.folderTree$.pipe(
+          map((folderTree) => {
+            const legacyFilter = createLegacyFilterForEndUser(
               filter,
               collectionTree,
               folderTree,
               organizationTree,
               cipherTypeTree,
             );
-
-        return new RoutedVaultFilterBridge(filter, legacyFilter, this);
+            return new RoutedVaultFilterBridge(filter, legacyFilter, this);
+          }),
+        );
       }),
     );
   }

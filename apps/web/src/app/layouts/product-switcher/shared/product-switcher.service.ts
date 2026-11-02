@@ -1,6 +1,6 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
-import { Injectable } from "@angular/core";
+import { inject, Injectable } from "@angular/core";
 import { ActivatedRoute, NavigationEnd, NavigationStart, ParamMap, Router } from "@angular/router";
 import {
   combineLatest,
@@ -16,10 +16,11 @@ import {
 import {
   canAccessOrgAdmin,
   OrganizationService,
+  singleOrganizationPolicyApplies$,
 } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { ProviderService } from "@bitwarden/common/admin-console/abstractions/provider.service";
-import { PolicyType, ProviderType } from "@bitwarden/common/admin-console/enums";
+import { ProviderType } from "@bitwarden/common/admin-console/enums";
 import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
 import { Provider } from "@bitwarden/common/admin-console/models/domain/provider";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
@@ -80,6 +81,8 @@ export type ProductSwitcherItem = {
   providedIn: "root",
 })
 export class ProductSwitcherService {
+  private configService = inject(ConfigService);
+
   /**
    * Emits when the sync service has completed a sync
    *
@@ -113,7 +116,6 @@ export class ProductSwitcherService {
     private policyService: PolicyService,
     private i18nService: I18nService,
     private billingAccountProfileStateService: BillingAccountProfileStateService,
-    private configService: ConfigService,
   ) {
     this.pollUntilSynced();
   }
@@ -130,15 +132,16 @@ export class ProductSwitcherService {
 
   userHasSingleOrgPolicy$ = this.accountService.activeAccount$.pipe(
     getUserId,
-    switchMap((userId) => this.policyService.policyAppliesToUser$(PolicyType.SingleOrg, userId)),
+    switchMap((userId) => singleOrganizationPolicyApplies$(userId, this.policyService)),
   );
 
-  shouldShowPremiumUpgradeButton$: Observable<boolean> = combineLatest([
-    this.configService.getFeatureFlag$(FeatureFlag.PM24032_NewNavigationPremiumUpgradeButton),
-    this.accountService.activeAccount$,
-  ]).pipe(
-    switchMap(([featureFlag, account]) => {
-      if (!featureFlag || !account) {
+  private vfo1Enabled$: Observable<boolean> = this.configService.getFeatureFlag$(
+    FeatureFlag.VFO1Foundation,
+  );
+
+  shouldShowPremiumUpgradeButton$: Observable<boolean> = this.accountService.activeAccount$.pipe(
+    switchMap((account) => {
+      if (!account) {
         return of(false);
       }
       return this.billingAccountProfileStateService
@@ -154,13 +157,15 @@ export class ProductSwitcherService {
     this.organizations$,
     this.providers$,
     this.userHasSingleOrgPolicy$,
+    this.vfo1Enabled$,
     this.route.paramMap,
     this.triggerProductUpdate$,
   ]).pipe(
     map(
-      ([orgs, providers, userHasSingleOrgPolicy, paramMap]: [
+      ([orgs, providers, userHasSingleOrgPolicy, vfo1Enabled, paramMap]: [
         Organization[],
         Provider[],
+        boolean,
         boolean,
         ParamMap,
         void,
@@ -238,12 +243,13 @@ export class ProductSwitcherService {
             },
             isActive: this.router.url.includes("/sm/"),
             otherProductOverrides: {
+              name: vfo1Enabled ? this.i18nService.t("getSecretsManager") : undefined,
               supportingText: this.i18nService.t("secureYourInfrastructure"),
             },
           },
           ac: {
             name: "Admin Console",
-            icon: "bwi-business",
+            icon: vfo1Enabled ? "bwi-admin-console" : "bwi-business",
             appRoute: ["/organizations", acOrg?.id],
             marketingRoute: {
               route: "https://bitwarden.com/products/business/",
@@ -280,10 +286,10 @@ export class ProductSwitcherService {
 
         if (acOrg) {
           bento.push(products.ac);
-        } else {
-          if (!userHasSingleOrgPolicy) {
-            // other.push(products.orgs); no add for Organizations in Vaultwarden
-          }
+        } else if (!userHasSingleOrgPolicy && !vfo1Enabled) {
+          // Offered only while VFO1 is off — flag-on, "Add plan" in Settings
+          // replaces the Organizations entry point.
+          // other.push(products.orgs); no ad for Organizations in Vaultwarden
         }
 
         if (providers.length > 0) {

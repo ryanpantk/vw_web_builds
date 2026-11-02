@@ -1,3 +1,4 @@
+import { signal } from "@angular/core";
 import { fakeAsync, TestBed, tick } from "@angular/core/testing";
 import { BehaviorSubject, of } from "rxjs";
 
@@ -9,13 +10,19 @@ import { Organization } from "@bitwarden/common/admin-console/models/domain/orga
 import { Policy } from "@bitwarden/common/admin-console/models/domain/policy";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
+import { ServerSettings } from "@bitwarden/common/platform/models/domain/server-settings";
 import { UserId } from "@bitwarden/common/types/guid";
-import { DialogRef, DialogService } from "@bitwarden/components";
+import { DialogRef, DialogService, SideNavService } from "@bitwarden/components";
 import { LogService } from "@bitwarden/logging";
-import { VaultItemsTransferService } from "@bitwarden/vault";
+import {
+  CoachmarkService,
+  NewExperienceDialogService,
+  VaultItemsTransferService,
+} from "@bitwarden/vault";
 
 import {
-  AutoConfirmPolicyDialogComponent,
+  AutoConfirmPolicy,
+  MultiStepPolicyEditModalComponent,
   PolicyEditDialogResult,
 } from "../../admin-console/organizations/policies";
 import { UnifiedUpgradePromptService } from "../../billing/individual/upgrade/services";
@@ -30,7 +37,6 @@ describe("WebVaultPromptService", () => {
   const mockUserId = "user-123" as UserId;
   const mockOrganizationId = "org-456";
 
-  const getFeatureFlag$ = jest.fn().mockReturnValue(of(false));
   const open = jest.fn();
   const policies$ = jest.fn().mockReturnValue(of([]));
   const configurationAutoConfirm$ = jest
@@ -45,7 +51,11 @@ describe("WebVaultPromptService", () => {
   const conditionallyShowWelcomeDialog = jest.fn().mockResolvedValue(false);
   const logError = jest.fn();
   const conditionallyPromptUserForExtension = jest.fn().mockResolvedValue(false);
+  const conditionallyOpenNewExperience = jest.fn().mockResolvedValue(false);
+  const sideNavOpen = signal(false);
+  const tourRunning = signal(false);
 
+  let serverSettings$: BehaviorSubject<ServerSettings | null>;
   let activeAccount$: BehaviorSubject<Account | null>;
 
   function createAccount(overrides: Partial<Account> = {}): Account {
@@ -58,8 +68,10 @@ describe("WebVaultPromptService", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    tourRunning.set(false);
 
     activeAccount$ = new BehaviorSubject<Account | null>(createAccount());
+    serverSettings$ = new BehaviorSubject<ServerSettings | null>(new ServerSettings());
 
     TestBed.configureTestingModule({
       providers: [
@@ -68,12 +80,12 @@ describe("WebVaultPromptService", () => {
         { provide: VaultItemsTransferService, useValue: { enforceOrganizationDataOwnership } },
         { provide: PolicyService, useValue: { policies$ } },
         { provide: AccountService, useValue: { activeAccount$ } },
+        { provide: ConfigService, useValue: { serverSettings$: serverSettings$.asObservable() } },
         {
           provide: AutomaticUserConfirmationService,
           useValue: { configuration$: configurationAutoConfirm$, upsert: upsertAutoConfirm },
         },
         { provide: OrganizationService, useValue: { organizations$ } },
-        { provide: ConfigService, useValue: { getFeatureFlag$ } },
         { provide: DialogService, useValue: { open } },
         { provide: LogService, useValue: { error: logError } },
         {
@@ -84,6 +96,12 @@ describe("WebVaultPromptService", () => {
           provide: WelcomeDialogService,
           useValue: { conditionallyShowWelcomeDialog, conditionallyPromptUserForExtension },
         },
+        {
+          provide: NewExperienceDialogService,
+          useValue: { conditionallyOpen: conditionallyOpenNewExperience },
+        },
+        { provide: SideNavService, useValue: { open: sideNavOpen } },
+        { provide: CoachmarkService, useValue: { isRunning: tourRunning.asReadonly() } },
       ],
     });
 
@@ -114,11 +132,84 @@ describe("WebVaultPromptService", () => {
         service["webVaultExtensionPromptService"].conditionallyPromptUserForExtension,
       ).toHaveBeenCalledWith(mockUserId);
     });
+
+    it("skips onboarding prompts but not policy flows when suppressOnboardingInterstitials is enabled", async () => {
+      serverSettings$.next(new ServerSettings({ suppressOnboardingInterstitials: true }));
+
+      await service.conditionallyPromptUser();
+
+      expect(enforceOrganizationDataOwnership).toHaveBeenCalledWith(mockUserId);
+      expect(displayUpgradePromptConditionally).not.toHaveBeenCalled();
+      expect(conditionallyShowWelcomeDialog).not.toHaveBeenCalled();
+      expect(conditionallyOpenNewExperience).not.toHaveBeenCalled();
+      expect(conditionallyPromptUserForExtension).not.toHaveBeenCalled();
+    });
+
+    it("skips onboarding prompts but not policy flows while a tour is running", async () => {
+      tourRunning.set(true);
+
+      await service.conditionallyPromptUser();
+
+      expect(enforceOrganizationDataOwnership).toHaveBeenCalledWith(mockUserId);
+      expect(displayUpgradePromptConditionally).not.toHaveBeenCalled();
+      expect(conditionallyShowWelcomeDialog).not.toHaveBeenCalled();
+      expect(conditionallyOpenNewExperience).not.toHaveBeenCalled();
+      expect(conditionallyPromptUserForExtension).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("new experience dialog", () => {
+    it("offers it the redesigned vault screenshots", async () => {
+      await service.conditionallyPromptUser();
+
+      expect(conditionallyOpenNewExperience).toHaveBeenCalledWith(mockUserId, {
+        lightImgSrc: "images/new-experience/new-experience.light.png",
+        darkImgSrc: "images/new-experience/new-experience.dark.png",
+      });
+    });
+
+    it("skips it for a user who was just welcomed to Bitwarden", async () => {
+      conditionallyShowWelcomeDialog.mockResolvedValueOnce(true);
+
+      await service.conditionallyPromptUser();
+
+      expect(conditionallyOpenNewExperience).not.toHaveBeenCalled();
+    });
+
+    it("opens the side nav once it has opened, so the tour callout is visible", async () => {
+      sideNavOpen.set(false);
+      conditionallyOpenNewExperience.mockResolvedValueOnce(true);
+
+      await service.conditionallyPromptUser();
+
+      expect(sideNavOpen()).toBe(true);
+    });
+
+    it("leaves the side nav alone when it did not open", async () => {
+      sideNavOpen.set(false);
+
+      await service.conditionallyPromptUser();
+
+      expect(sideNavOpen()).toBe(false);
+    });
+
+    it("holds back the extension prompt when it opened, so the two do not stack", async () => {
+      conditionallyOpenNewExperience.mockResolvedValueOnce(true);
+
+      await service.conditionallyPromptUser();
+
+      expect(conditionallyPromptUserForExtension).not.toHaveBeenCalled();
+    });
+
+    it("lets the extension prompt through when it did not open", async () => {
+      await service.conditionallyPromptUser();
+
+      expect(conditionallyPromptUserForExtension).toHaveBeenCalledWith(mockUserId);
+    });
   });
 
   describe("setupAutoConfirm", () => {
     it("shows dialog when all conditions are met", fakeAsync(() => {
-      getFeatureFlag$.mockReturnValue(of(true));
       configurationAutoConfirm$.mockReturnValueOnce(
         of({ showSetupDialog: true, enabled: false, showBrowserNotification: false }),
       );
@@ -137,7 +228,7 @@ describe("WebVaultPromptService", () => {
       } as unknown as DialogRef<PolicyEditDialogResult>;
 
       const openSpy = jest
-        .spyOn(AutoConfirmPolicyDialogComponent, "open")
+        .spyOn(MultiStepPolicyEditModalComponent, "open")
         .mockReturnValue(dialogRefMock);
 
       void service.conditionallyPromptUser();
@@ -148,42 +239,23 @@ describe("WebVaultPromptService", () => {
         data: {
           policy: expect.any(Object),
           organization: expect.objectContaining({ id: mockOrganizationId }),
-          firstTimeDialog: true,
         },
       });
+
+      const passedPolicy = openSpy.mock.calls[0][1].data.policy;
+      expect(passedPolicy).toBeInstanceOf(AutoConfirmPolicy);
+      expect(passedPolicy.firstTimeDialog).toBe(true);
 
       dialogClosedSubject.next(null);
     }));
 
-    it("does not show dialog when feature flag is disabled", fakeAsync(() => {
-      getFeatureFlag$.mockReturnValueOnce(of(false));
-      configurationAutoConfirm$.mockReturnValueOnce(
-        of({ showSetupDialog: true, enabled: false, showBrowserNotification: false }),
-      );
-      policies$.mockReturnValueOnce(of([]));
-
-      const mockOrg = {
-        id: mockOrganizationId,
-      } as Organization;
-      organizations$.mockReturnValueOnce(of([mockOrg]));
-
-      const openSpy = jest.spyOn(AutoConfirmPolicyDialogComponent, "open");
-
-      void service.conditionallyPromptUser();
-
-      tick();
-
-      expect(openSpy).not.toHaveBeenCalled();
-    }));
-
     it("does not show dialog when policy is already enabled", fakeAsync(() => {
-      getFeatureFlag$.mockReturnValueOnce(of(true));
       configurationAutoConfirm$.mockReturnValueOnce(
         of({ showSetupDialog: true, enabled: false, showBrowserNotification: false }),
       );
 
       const mockPolicy = {
-        type: PolicyType.AutoConfirm,
+        type: PolicyType.AutomaticUserConfirmation,
         enabled: true,
       } as Policy;
       policies$.mockReturnValueOnce(of([mockPolicy]));
@@ -193,7 +265,7 @@ describe("WebVaultPromptService", () => {
       } as Organization;
       organizations$.mockReturnValueOnce(of([mockOrg]));
 
-      const openSpy = jest.spyOn(AutoConfirmPolicyDialogComponent, "open");
+      const openSpy = jest.spyOn(MultiStepPolicyEditModalComponent, "open");
 
       void service.conditionallyPromptUser();
 
@@ -203,7 +275,6 @@ describe("WebVaultPromptService", () => {
     }));
 
     it("does not show dialog when showSetupDialog is false", fakeAsync(() => {
-      getFeatureFlag$.mockReturnValueOnce(of(true));
       configurationAutoConfirm$.mockReturnValueOnce(
         of({ showSetupDialog: false, enabled: false, showBrowserNotification: false }),
       );
@@ -214,7 +285,7 @@ describe("WebVaultPromptService", () => {
       } as Organization;
       organizations$.mockReturnValueOnce(of([mockOrg]));
 
-      const openSpy = jest.spyOn(AutoConfirmPolicyDialogComponent, "open");
+      const openSpy = jest.spyOn(MultiStepPolicyEditModalComponent, "open");
 
       void service.conditionallyPromptUser();
 
@@ -224,14 +295,13 @@ describe("WebVaultPromptService", () => {
     }));
 
     it("does not show dialog when organization is undefined", fakeAsync(() => {
-      getFeatureFlag$.mockReturnValueOnce(of(true));
       configurationAutoConfirm$.mockReturnValueOnce(
         of({ showSetupDialog: true, enabled: false, showBrowserNotification: false }),
       );
       policies$.mockReturnValueOnce(of([]));
       organizations$.mockReturnValueOnce(of([]));
 
-      const openSpy = jest.spyOn(AutoConfirmPolicyDialogComponent, "open");
+      const openSpy = jest.spyOn(MultiStepPolicyEditModalComponent, "open");
 
       void service.conditionallyPromptUser();
 
@@ -241,7 +311,6 @@ describe("WebVaultPromptService", () => {
     }));
 
     it("does not show dialog when organization cannot enable auto-confirm policy", fakeAsync(() => {
-      getFeatureFlag$.mockReturnValueOnce(of(true));
       configurationAutoConfirm$.mockReturnValueOnce(
         of({ showSetupDialog: true, enabled: false, showBrowserNotification: false }),
       );
@@ -254,7 +323,7 @@ describe("WebVaultPromptService", () => {
 
       organizations$.mockReturnValueOnce(of([mockOrg]));
 
-      const openSpy = jest.spyOn(AutoConfirmPolicyDialogComponent, "open");
+      const openSpy = jest.spyOn(MultiStepPolicyEditModalComponent, "open");
 
       void service.conditionallyPromptUser();
 

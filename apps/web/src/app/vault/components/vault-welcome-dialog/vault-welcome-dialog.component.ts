@@ -14,8 +14,7 @@ import {
   CenterPositionStrategy,
 } from "@bitwarden/components";
 import { StateProvider, UserKeyDefinition, VAULT_WELCOME_DIALOG_DISK } from "@bitwarden/state";
-
-import { CoachmarkService } from "../coachmark/coachmark.service";
+import { CoachmarkService, newUserTour } from "@bitwarden/vault";
 
 export const VaultWelcomeDialogResult = {
   Dismissed: "dismissed",
@@ -50,13 +49,13 @@ export class VaultWelcomeDialogComponent {
 
   protected async onDismiss(): Promise<void> {
     await this.setAcknowledged();
-    this.dialogRef.close(VaultWelcomeDialogResult.Dismissed);
+    await this.dialogRef.close(VaultWelcomeDialogResult.Dismissed);
   }
 
   protected async onPrimaryCta(): Promise<void> {
     await this.setAcknowledged();
-    this.dialogRef.close(VaultWelcomeDialogResult.GetStarted);
-    await this.coachmarkService.startTour();
+    await this.dialogRef.close(VaultWelcomeDialogResult.GetStarted);
+    await this.coachmarkService.startTour(newUserTour(this.stateProvider));
   }
 
   private async setAcknowledged(): Promise<void> {

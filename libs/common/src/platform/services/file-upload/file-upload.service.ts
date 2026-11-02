@@ -1,14 +1,16 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
+// eslint-disable-next-line no-restricted-imports
+import { EncArrayBuffer, EncString } from "@bitwarden/legacy-crypto";
+
 import { ApiService } from "../../../abstractions/api.service";
-import { EncString } from "../../../key-management/crypto/models/enc-string";
 import {
   FileUploadApiMethods,
   FileUploadService as FileUploadServiceAbstraction,
+  UploadOptions,
 } from "../../abstractions/file-upload/file-upload.service";
 import { LogService } from "../../abstractions/log.service";
 import { FileUploadType } from "../../enums";
-import { EncArrayBuffer } from "../../models/domain/enc-array-buffer";
 
 import { AzureFileUploadService } from "./azure-file-upload.service";
 import { BitwardenFileUploadService } from "./bitwarden-file-upload.service";
@@ -30,6 +32,7 @@ export class FileUploadService implements FileUploadServiceAbstraction {
     fileName: EncString,
     encryptedFileData: EncArrayBuffer,
     fileUploadMethods: FileUploadApiMethods,
+    options?: UploadOptions,
   ) {
     try {
       switch (uploadData.fileUploadType) {
@@ -45,6 +48,7 @@ export class FileUploadService implements FileUploadServiceAbstraction {
             uploadData.url,
             encryptedFileData,
             fileUploadMethods.renewFileUploadUrl,
+            options,
           );
           break;
         }

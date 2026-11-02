@@ -3,8 +3,10 @@ import {
   AutoConfirmPolicy,
   DesktopAutotypeDefaultSettingPolicy,
   DisableSendPolicy,
+  FillAssistPolicy,
   MasterPasswordPolicy,
   OrganizationDataOwnershipPolicy,
+  OrganizationUserNotificationPolicy,
   PasswordGeneratorPolicy,
   RemoveUnlockWithPinPolicy,
   RequireSsoPolicy,
@@ -15,7 +17,6 @@ import {
   SingleOrgPolicy,
   TwoFactorAuthenticationPolicy,
   UriMatchDefaultPolicy,
-  vNextOrganizationDataOwnershipPolicy,
 } from "./policy-edit-definitions";
 
 /**
@@ -31,12 +32,14 @@ export const ossPolicyEditRegister: BasePolicyEditDefinition[] = [
   new SingleOrgPolicy(),
   new RequireSsoPolicy(),
   new OrganizationDataOwnershipPolicy(),
-  new vNextOrganizationDataOwnershipPolicy(),
   new DisableSendPolicy(),
   new SendOptionsPolicy(),
   new SendControlsPolicy(),
   new RestrictedItemTypesPolicy(),
+  // Autotype MVP only: only displayed when the Autotype MVP feature flag is on and GA is off
   new DesktopAutotypeDefaultSettingPolicy(),
   new UriMatchDefaultPolicy(),
+  new FillAssistPolicy(),
   new AutoConfirmPolicy(),
+  new OrganizationUserNotificationPolicy(),
 ];

@@ -1,4 +1,4 @@
-import { DialogConfig, DialogRef } from "@angular/cdk/dialog";
+import { DialogRef } from "@angular/cdk/dialog";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -8,7 +8,14 @@ import {
   Signal,
 } from "@angular/core";
 
-import { DIALOG_DATA, DialogService } from "@bitwarden/components";
+import {
+  DIALOG_DATA,
+  DialogConfig,
+  DialogModule,
+  DialogService,
+  ProgressBarComponent,
+} from "@bitwarden/components";
+import { I18nPipe } from "@bitwarden/ui-common";
 
 export interface BulkProgressDialogParams {
   progress: Signal<number>;
@@ -19,7 +26,7 @@ export interface BulkProgressDialogParams {
   templateUrl: "bulk-progress-dialog.component.html",
   selector: "member-bulk-progress-dialog",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  standalone: false,
+  imports: [DialogModule, I18nPipe, ProgressBarComponent],
 })
 export class BulkProgressDialogComponent {
   protected readonly allCount: string;
@@ -27,7 +34,7 @@ export class BulkProgressDialogComponent {
   protected readonly progressPercentage: Signal<number>;
   private readonly progressEffect = effect(() => {
     if (this.progressPercentage() >= 100) {
-      this.dialogRef.close();
+      void this.dialogRef.close();
     }
   });
 

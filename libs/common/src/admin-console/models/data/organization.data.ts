@@ -1,5 +1,3 @@
-// FIXME: Update this file to be type safe and remove this and next line
-// @ts-strict-ignore
 import { Jsonify } from "type-fest";
 
 import { MemberDecryptionType } from "../../../auth/enums/sso";
@@ -29,6 +27,7 @@ export class OrganizationData {
   useResetPassword: boolean;
   useSecretsManager: boolean;
   usePasswordManager: boolean;
+  usePam: boolean;
   useActivateAutofillPolicy: boolean;
   useAutomaticUserConfirmation: boolean;
   selfHost: boolean;
@@ -61,7 +60,7 @@ export class OrganizationData {
   limitCollectionDeletion: boolean;
   limitItemDeletion: boolean;
   allowAdminAccessToAllCollectionItems: boolean;
-  userIsManagedByOrganization: boolean;
+  userIsClaimedByOrganization: boolean;
   useAccessIntelligence: boolean;
   useAdminSponsoredFamilies: boolean;
   useDisableSMAdsForUsers: boolean;
@@ -70,18 +69,15 @@ export class OrganizationData {
   ssoMemberDecryptionType?: MemberDecryptionType;
   usePhishingBlocker: boolean;
   useMyItems: boolean;
+  useInviteLinks: boolean;
 
   constructor(
-    response?: ProfileOrganizationResponse,
-    options?: {
+    response: ProfileOrganizationResponse,
+    options: {
       isMember: boolean;
       isProviderUser: boolean;
     },
   ) {
-    if (response == null) {
-      return;
-    }
-
     this.id = response.id;
     this.name = response.name;
     this.status = response.status;
@@ -102,6 +98,7 @@ export class OrganizationData {
     this.useResetPassword = response.useResetPassword;
     this.useSecretsManager = response.useSecretsManager;
     this.usePasswordManager = response.usePasswordManager;
+    this.usePam = response.usePam;
     this.useActivateAutofillPolicy = response.useActivateAutofillPolicy;
     this.useAutomaticUserConfirmation = response.useAutomaticUserConfirmation;
     this.selfHost = response.selfHost;
@@ -132,7 +129,7 @@ export class OrganizationData {
     this.limitCollectionDeletion = response.limitCollectionDeletion;
     this.limitItemDeletion = response.limitItemDeletion;
     this.allowAdminAccessToAllCollectionItems = response.allowAdminAccessToAllCollectionItems;
-    this.userIsManagedByOrganization = response.userIsManagedByOrganization;
+    this.userIsClaimedByOrganization = response.userIsClaimedByOrganization;
     this.useAccessIntelligence = response.useAccessIntelligence;
     this.useAdminSponsoredFamilies = response.useAdminSponsoredFamilies;
     this.useDisableSMAdsForUsers = response.useDisableSMAdsForUsers ?? false;
@@ -141,13 +138,18 @@ export class OrganizationData {
     this.ssoMemberDecryptionType = response.ssoMemberDecryptionType;
     this.usePhishingBlocker = response.usePhishingBlocker;
     this.useMyItems = response.useMyItems;
+    this.useInviteLinks = response.useInviteLinks;
 
     this.isMember = options.isMember;
     this.isProviderUser = options.isProviderUser;
   }
 
-  static fromJSON(obj: Jsonify<OrganizationData>) {
-    return Object.assign(new OrganizationData(), obj, {
+  static fromJSON(
+    obj: Jsonify<OrganizationData> & { userIsManagedByOrganization?: boolean },
+  ): OrganizationData {
+    return Object.assign(Object.create(OrganizationData.prototype) as OrganizationData, obj, {
+      userIsClaimedByOrganization:
+        obj.userIsClaimedByOrganization ?? obj.userIsManagedByOrganization,
       familySponsorshipLastSyncDate:
         obj.familySponsorshipLastSyncDate != null
           ? new Date(obj.familySponsorshipLastSyncDate)

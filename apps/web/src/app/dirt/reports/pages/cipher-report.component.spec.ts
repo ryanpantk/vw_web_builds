@@ -10,9 +10,12 @@ import { CipherType } from "@bitwarden/common/vault/enums/cipher-type";
 import { Cipher } from "@bitwarden/common/vault/models/domain/cipher";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { DialogService } from "@bitwarden/components";
-import { CipherFormConfigService, PasswordRepromptService } from "@bitwarden/vault";
+import {
+  CipherFormConfigService,
+  PasswordRepromptService,
+  VaultItemDialogResult,
+} from "@bitwarden/vault";
 
-import { VaultItemDialogResult } from "../../../vault/components/vault-item-dialog/vault-item-dialog.component";
 import { AdminConsoleCipherFormConfigService } from "../../../vault/org-vault/services/admin-console-cipher-form-config.service";
 
 import { CipherReportComponent } from "./cipher-report.component";
@@ -30,11 +33,9 @@ describe("CipherReportComponent", () => {
       password: "test-password",
       totp: "123",
     },
-    decrypt: jest.fn().mockResolvedValue({ id: "cipher1", name: "Updated" }),
   } as unknown as Cipher;
   const mockCipherService = mock<CipherService>();
   mockCipherService.get.mockResolvedValue(mockCipher as unknown as Cipher);
-  mockCipherService.getKeyForCipherKeyDecryption.mockResolvedValue({});
   mockCipherService.deleteWithServer.mockResolvedValue(undefined);
   mockCipherService.softDeleteWithServer.mockResolvedValue(undefined);
 
@@ -80,9 +81,7 @@ describe("CipherReportComponent", () => {
 
     component.ciphers = [cipherViewToUpdate];
     mockCipherService.get.mockResolvedValue(updatedCipher);
-    mockCipherService.getKeyForCipherKeyDecryption.mockResolvedValue("key");
-
-    jest.spyOn(updatedCipher, "decrypt").mockResolvedValue(updatedCipherView);
+    mockCipherService.decrypt.mockResolvedValue(updatedCipherView);
 
     jest
       .spyOn(component, "determinedUpdatedCipherReportStatus")
@@ -105,9 +104,7 @@ describe("CipherReportComponent", () => {
     component.ciphers = [cipherViewToUpdate];
 
     mockCipherService.get.mockResolvedValue(updatedCipher);
-    mockCipherService.getKeyForCipherKeyDecryption.mockResolvedValue("key");
-
-    jest.spyOn(updatedCipher, "decrypt").mockResolvedValue(updatedCipherView);
+    mockCipherService.decrypt.mockResolvedValue(updatedCipherView);
 
     jest.spyOn(component, "determinedUpdatedCipherReportStatus").mockResolvedValue(null);
 
@@ -118,5 +115,20 @@ describe("CipherReportComponent", () => {
       VaultItemDialogResult.Saved,
       updatedCipherView,
     );
+  });
+
+  it("should decrypt the updated cipher through the cipher service", async () => {
+    const updatedCipher = { ...mockCipher, name: "Updated" } as unknown as Cipher;
+    const updatedCipherView = { ...updatedCipher } as unknown as CipherView;
+
+    component.ciphers = [updatedCipherView];
+    mockCipherService.get.mockResolvedValue(updatedCipher);
+    mockCipherService.decrypt.mockResolvedValue(updatedCipherView);
+
+    jest.spyOn(component, "determinedUpdatedCipherReportStatus").mockResolvedValue(null);
+
+    await component.refresh(VaultItemDialogResult.Saved, updatedCipherView);
+
+    expect(mockCipherService.decrypt).toHaveBeenCalledWith(updatedCipher, "user1");
   });
 });
