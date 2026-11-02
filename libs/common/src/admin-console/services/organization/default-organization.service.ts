@@ -61,7 +61,7 @@ export class DefaultOrganizationService implements InternalOrganizationServiceAb
   }
 
   hasOrganizations(userId: UserId): Observable<boolean> {
-    return this.organizations$(userId).pipe(map((orgs) => orgs != null && orgs.length > 0));
+    return this.organizations$(userId).pipe(mapToBooleanHasAnyOrganizations());
   }
 
   async upsert(organization: OrganizationData, userId: UserId): Promise<void> {
